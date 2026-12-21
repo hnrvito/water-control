@@ -102,17 +102,17 @@ SISTEM NORMAL
 <button class="btn btnToTandon" onclick="sendCmd('TO_TANDON')">TO<br>TANDON</button>
 </div>
 
-<!-- KARTU OTA UPDATE FIRMWARE LANGSUNG DARI PC (.bin) -->
+<!-- KARTU OTA UPDATE FIRMWARE LANGSUNG DARI PC VIA GITHUB + MQTT -->
 <div class="card" style="margin-top:10px; border: 2px dashed #00BCD4;">
-<p style="font-weight:bold; color:#00BCD4; margin:4px 0;">🔧 OTA Update Firmware Langsung dari PC (.bin)</p>
-<p style="font-size:12px; color:#555; margin:4px 0;">Pastikan PC/HP terhubung ke <b>WiFi yang sama</b> dengan ESP32. Pilih file <code>.bin</code> lalu klik Upload:</p>
-<form id="otaForm" method="POST" action="http://kontrolair.local/update" enctype="multipart/form-data" target="_blank" onsubmit="return submitLocalOTA(event)">
-<label style="font-size:12px; color:#555;">Alamat ESP32 (hostname / IP lokal):</label>
-<input type="text" id="espHost" value="kontrolair.local" placeholder="kontrolair.local atau 192.168.1.x" style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #ccc; border-radius:6px; font-size:14px; margin:4px 0 8px 0;">
-<input type="file" id="otaFile" name="update" accept=".bin" required style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #ccc; border-radius:6px; background:#fafafa; font-size:14px; margin:4px 0 8px 0;">
-<button type="submit" class="btn btnOTA">📤 UPLOAD &amp; UPDATE FIRMWARE (.bin)</button>
-</form>
-<p id="otaNote" style="font-size:11px; color:#777; margin:6px 0 0 0;">Hasil upload (<code>UPDATE OK - RESTART...</code>) akan muncul di tab baru. Jika muncul peringatan keamanan HTTPS→HTTP di browser, klik <b>Tetap kirim / Send anyway</b>.</p>
+<p style="font-weight:bold; color:#00BCD4; margin:4px 0;">🔧 OTA Update Firmware Langsung dari PC (via Internet/MQTT)</p>
+<p style="font-size:12px; color:#555; margin:4px 0;">Pilih file <code>.bin</code> dari PC — otomatis diupload ke repo <code>hnrvito/water-control</code> lalu dikirim ke ESP32 via MQTT:</p>
+<div style="display:flex;align-items:center;gap:6px;margin:4px 0 8px 0;">
+<input type="password" id="ghToken" placeholder="GitHub Token (isi sekali, tersimpan di browser ini)" style="flex:1; box-sizing:border-box; padding:8px; border:1px solid #ccc; border-radius:6px; font-size:13px;">
+<button type="button" onclick="clearGhToken()" style="padding:8px 10px;border:1px solid #ccc;border-radius:6px;background:#eee;cursor:pointer;font-size:12px;">Hapus</button>
+</div>
+<input type="file" id="otaFile" accept=".bin" style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #ccc; border-radius:6px; background:#fafafa; font-size:14px; margin:4px 0 8px 0;">
+<button type="button" id="btnOtaUpload" class="btn btnOTA" onclick="uploadAndOTA()">📤 UPLOAD &amp; UPDATE FIRMWARE (.bin)</button>
+<p id="otaStatus" style="font-size:12px; color:#555; margin:6px 0 0 0;"></p>
 </div>
 
 <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
@@ -349,36 +349,122 @@ function sendSch(){
     }
 }
 
-// Muat alamat ESP32 terakhir dari penyimpanan browser
+const GH_OWNER  = 'hnrvito';
+const GH_REPO   = 'water-control';
+const GH_BRANCH = 'main';
+
+// Muat GitHub Token dari penyimpanan lokal browser (tidak disimpan di kode GitHub)
 (function(){
-    let saved = localStorage.getItem('esp_ota_host');
-    if(saved) document.getElementById('espHost').value = saved;
+    let saved = localStorage.getItem('gh_ota_token');
+    if(saved) document.getElementById('ghToken').value = saved;
 })();
 
-function submitLocalOTA(e){
-    let hostInput = document.getElementById('espHost');
-    let fileInput = document.getElementById('otaFile');
-    let host = hostInput.value.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
-    if(!host){
-        alert("⚠️ Harap masukkan alamat ESP32 (misal kontrolair.local atau 192.168.1.x)!");
-        return false;
+function clearGhToken(){
+    localStorage.removeItem('gh_ota_token');
+    document.getElementById('ghToken').value = '';
+    document.getElementById('otaStatus').innerText = 'Token dihapus dari browser ini.';
+}
+
+function fileToBase64(file){
+    return new Promise((resolve, reject)=>{
+        const reader = new FileReader();
+        reader.onload  = ()=> resolve(reader.result.split(',')[1]);
+        reader.onerror = ()=> reject(new Error('Gagal membaca file dari PC'));
+        reader.readAsDataURL(file);
+    });
+}
+
+async function uploadAndOTA(){
+    const tokenEl  = document.getElementById('ghToken');
+    const fileEl   = document.getElementById('otaFile');
+    const btnEl    = document.getElementById('btnOtaUpload');
+    const statusEl = document.getElementById('otaStatus');
+
+    const token = tokenEl.value.trim();
+    if(!token){
+        alert('⚠️ Masukkan GitHub Token terlebih dahulu (izin Contents: Read & write untuk repo water-control).');
+        return;
     }
-    if(!fileInput.files || fileInput.files.length === 0){
-        alert("⚠️ Harap pilih file .bin terlebih dahulu!");
-        return false;
+    if(!fileEl.files || fileEl.files.length === 0){
+        alert('⚠️ Pilih file .bin terlebih dahulu!');
+        return;
     }
-    let f = fileInput.files[0];
-    if(!f.name.toLowerCase().endsWith('.bin')){
-        alert("⚠️ File harus berekstensi .bin!");
-        return false;
+    const file = fileEl.files[0];
+    if(!file.name.toLowerCase().endsWith('.bin')){
+        alert('⚠️ File harus berekstensi .bin!');
+        return;
     }
-    let sizeKB = (f.size / 1024).toFixed(1);
-    if(!confirm("🔄 Upload firmware langsung ke ESP32?\n\nTarget : http://" + host + "/update\nFile   : " + f.name + " (" + sizeKB + " KB)\n\nESP32 akan otomatis restart jika berhasil.")){
-        return false;
+    if(!client.connected){
+        alert('❌ Gagal: MQTT sedang Disconnected!');
+        return;
     }
-    localStorage.setItem('esp_ota_host', host);
-    document.getElementById('otaForm').action = 'http://' + host + '/update';
-    return true;
+
+    const sizeKB = (file.size / 1024).toFixed(1);
+    if(!confirm('🔄 Upload dan update firmware ke ESP32?\n\nFile : ' + file.name + ' (' + sizeKB + ' KB)\n\nFile akan diupload ke GitHub lalu otomatis didownload ESP32 via MQTT.')){
+        return;
+    }
+
+    localStorage.setItem('gh_ota_token', token);
+    btnEl.disabled = true;
+
+    try {
+        statusEl.style.color = '#007bff';
+        statusEl.innerText = '1/3 Membaca file ' + file.name + '...';
+        const base64Content = await fileToBase64(file);
+
+        const apiUrl = 'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + encodeURIComponent(file.name);
+        const headers = {
+            'Authorization': 'Bearer ' + token,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+        };
+
+        // Cek apakah file sudah ada di repo (butuh sha untuk menimpa)
+        statusEl.innerText = '2/3 Mengupload ke GitHub (' + GH_OWNER + '/' + GH_REPO + ')...';
+        let existingSha = null;
+        const getRes = await fetch(apiUrl + '?ref=' + GH_BRANCH, { headers });
+        if(getRes.ok){
+            const getJson = await getRes.json();
+            existingSha = getJson.sha;
+        } else if(getRes.status !== 404){
+            const errJson = await getRes.json().catch(()=>({}));
+            throw new Error('GitHub cek file gagal (' + getRes.status + '): ' + (errJson.message || 'Cek token & izin repo'));
+        }
+
+        const body = {
+            message: 'OTA upload: ' + file.name,
+            content: base64Content,
+            branch: GH_BRANCH
+        };
+        if(existingSha) body.sha = existingSha;
+
+        const putRes = await fetch(apiUrl, {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify(body)
+        });
+        const putJson = await putRes.json().catch(()=>({}));
+        if(!putRes.ok){
+            throw new Error('Upload GitHub gagal (' + putRes.status + '): ' + (putJson.message || 'Cek izin Contents: Read & write'));
+        }
+
+        // Pakai commit SHA agar raw.githubusercontent.com tidak mengirim cache lama
+        const ref = (putJson.commit && putJson.commit.sha) ? putJson.commit.sha : GH_BRANCH;
+        const directUrl = 'https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + ref + '/' + encodeURIComponent(file.name);
+
+        statusEl.innerText = '3/3 Mengirim perintah OTA ke ESP32 via MQTT...';
+        client.publish('water/ota', directUrl);
+
+        statusEl.style.color = 'green';
+        statusEl.innerText = '✅ Upload selesai & perintah OTA terkirim! Pantau progres pada banner atas.';
+        fileEl.value = '';
+    } catch(err) {
+        statusEl.style.color = 'red';
+        statusEl.innerText = '❌ ' + err.message;
+        alert('❌ ' + err.message);
+    } finally {
+        btnEl.disabled = false;
+    }
 }
 
 updateButtons('IDLE');
