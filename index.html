@@ -77,7 +77,6 @@ SISTEM NORMAL
 <p>Alarm BAK : <span id="alarmBak">NORMAL</span></p>
 <p>MQTT : <span id="mqttStatus" style="color:red;">DISCONNECTED</span></p>
 <p>ESP32 : <span id="espStatus" style="color:red;font-weight:bold;">OFFLINE</span></p>
-<p>Firmware : <b id="firmware">-</b></p>
 </div>
 
 <div class="grid3">
@@ -111,7 +110,7 @@ SISTEM NORMAL
 
 <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <script>
-const MQTT_HOST="b9d82fae.ala.asia-southeast1.emqxsl.com";
+const MQTT_HOST="7670300b39ba4d55a0ec6d11ce773787.s1.eu.hivemq.cloud";
 const MQTT_USER="hnrvito";
 const MQTT_PASS="Jangandiingat1";
 
@@ -122,15 +121,14 @@ let bypassMoving=false,sourceMoving=false,distMoving=false;
 // =====================================================
 let lastHeartbeatValue = 0;
 let lastHeartbeatRecvTime = 0;
-const pageStartTime = Date.now();
 let espOnline = false;
 
-const client=mqtt.connect('wss://'+MQTT_HOST+':8084/mqtt',{username:MQTT_USER,password:MQTT_PASS});
+const client=mqtt.connect('wss://'+MQTT_HOST+':8884/mqtt',{username:MQTT_USER,password:MQTT_PASS});
 
 client.on('connect',()=>{
 document.getElementById('mqttStatus').innerHTML='CONNECTED';
 document.getElementById('mqttStatus').style.color='green';
-['water/mode','water/pump','water/pumpDuration','water/bak','water/flow','water/today','water/lifetime','water/bypass','water/source','water/dist','water/alarm','water/status','water/datetime','water/nextSchedule','water/overrideActive','water/overrideTime','water/bypassMoving','water/sourceMoving','water/distMoving','water/heartbeat','water/firmware'].forEach(t=>client.subscribe(t));
+['water/mode','water/pump','water/pumpDuration','water/bak','water/flow','water/today','water/lifetime','water/bypass','water/source','water/dist','water/alarm','water/status','water/datetime','water/nextSchedule','water/overrideActive','water/overrideTime','water/bypassMoving','water/sourceMoving','water/distMoving','water/heartbeat'].forEach(t=>client.subscribe(t));
 });
 
 client.on('close',()=>{
@@ -145,21 +143,17 @@ setInterval(()=>{
   let espEl = document.getElementById('espStatus');
   let alarmBox = document.getElementById('alarmBox');
 
-  // Heartbeat dikirim ESP32 tiap ~4 detik (non-retained).
-  // Jika belum pernah menerima heartbeat, hitung dari saat halaman dibuka.
-  const HB_TIMEOUT = 15; // detik
-  let refTime = lastHeartbeatRecvTime || pageStartTime;
-  let recvAge = (Date.now() - refTime) / 1000;
-
-  if(lastHeartbeatRecvTime === 0 && recvAge <= HB_TIMEOUT){
+  if(lastHeartbeatRecvTime === 0){
     espOnline = false;
     espEl.innerHTML = 'MENUNGGU DATA...';
     espEl.style.color = 'gray';
     return;
   }
 
-  // Anggap offline jika heartbeat tidak datang > 15 detik
-  if(recvAge > HB_TIMEOUT){
+  let recvAge = (Date.now() - lastHeartbeatRecvTime) / 1000;
+
+  // Anggap offline jika tidak ada update data baru selama > 10 detik
+  if(recvAge > 10){
     if(espOnline !== false){
       espOnline = false;
       espEl.innerHTML = 'OFFLINE';
@@ -242,7 +236,6 @@ if(topic==='water/heartbeat'){
 }
 
 if(topic==='water/mode'){mode.innerHTML=value;updateButtons(value);}
-if(topic==='water/firmware')document.getElementById('firmware').innerHTML=value;
 if(topic==='water/pump'){pump.innerHTML=value;pump.style.color=value==='ON'?'green':'red';}
 if(topic==='water/pumpDuration'){
     let sec=parseInt(value)||0, h=Math.floor(sec/3600), mn=Math.floor((sec%3600)/60), sc=sec%60;
