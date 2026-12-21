@@ -130,7 +130,9 @@ const client=mqtt.connect('wss://'+MQTT_HOST+':8084/mqtt',{username:MQTT_USER,pa
 client.on('connect',()=>{
 document.getElementById('mqttStatus').innerHTML='CONNECTED';
 document.getElementById('mqttStatus').style.color='green';
-['water/mode','water/pump','water/pumpDuration','water/bak','water/flow','water/today','water/lifetime','water/bypass','water/source','water/dist','water/alarm','water/status','water/datetime','water/nextSchedule','water/overrideActive','water/overrideTime','water/bypassMoving','water/sourceMoving','water/distMoving','water/heartbeat','water/firmware'].forEach(t=>client.subscribe(t));
+// EMQX Serverless membatasi maksimal 10 subscription per client.
+// Pakai wildcard 'water/#' (dihitung 1 subscription) agar semua topic masuk.
+client.subscribe('water/#');
 });
 
 client.on('close',()=>{
