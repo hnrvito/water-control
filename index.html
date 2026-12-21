@@ -102,12 +102,17 @@ SISTEM NORMAL
 <button class="btn btnToTandon" onclick="sendCmd('TO_TANDON')">TO<br>TANDON</button>
 </div>
 
-<!-- KARTU OTA UPDATE FIRMWARE VIA INTERNET -->
+<!-- KARTU OTA UPDATE FIRMWARE LANGSUNG DARI PC (.bin) -->
 <div class="card" style="margin-top:10px; border: 2px dashed #00BCD4;">
-<p style="font-weight:bold; color:#00BCD4; margin:4px 0;">🔧 OTA Update Firmware dari Internet</p>
-<p style="font-size:12px; color:#555; margin:4px 0;">Masukkan URL direct link file <code>.bin</code> (misal GitHub / Hosting):</p>
-<input type="text" id="otaUrl" placeholder="https://.../firmware.bin" style="width:100%; box-sizing:border-box; padding:10px; border:1px solid #ccc; border-radius:6px; font-size:14px; margin:6px 0;">
-<button class="btn btnOTA" onclick="sendOTA()">📡 UPLOAD FIRMWARE VIA MQTT</button>
+<p style="font-weight:bold; color:#00BCD4; margin:4px 0;">🔧 OTA Update Firmware Langsung dari PC (.bin)</p>
+<p style="font-size:12px; color:#555; margin:4px 0;">Pastikan PC/HP terhubung ke <b>WiFi yang sama</b> dengan ESP32. Pilih file <code>.bin</code> lalu klik Upload:</p>
+<form id="otaForm" method="POST" action="http://kontrolair.local/update" enctype="multipart/form-data" target="_blank" onsubmit="return submitLocalOTA(event)">
+<label style="font-size:12px; color:#555;">Alamat ESP32 (hostname / IP lokal):</label>
+<input type="text" id="espHost" value="kontrolair.local" placeholder="kontrolair.local atau 192.168.1.x" style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #ccc; border-radius:6px; font-size:14px; margin:4px 0 8px 0;">
+<input type="file" id="otaFile" name="update" accept=".bin" required style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #ccc; border-radius:6px; background:#fafafa; font-size:14px; margin:4px 0 8px 0;">
+<button type="submit" class="btn btnOTA">📤 UPLOAD &amp; UPDATE FIRMWARE (.bin)</button>
+</form>
+<p id="otaNote" style="font-size:11px; color:#777; margin:6px 0 0 0;">Hasil upload (<code>UPDATE OK - RESTART...</code>) akan muncul di tab baru. Jika muncul peringatan keamanan HTTPS→HTTP di browser, klik <b>Tetap kirim / Send anyway</b>.</p>
 </div>
 
 <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
@@ -344,29 +349,36 @@ function sendSch(){
     }
 }
 
-function sendOTA(){
-    let urlInput = document.getElementById('otaUrl');
-    let binUrl = urlInput.value.trim();
-    
-    if(!binUrl){
-        alert("⚠️ Harap masukkan URL file .bin terlebih dahulu!");
-        return;
+// Muat alamat ESP32 terakhir dari penyimpanan browser
+(function(){
+    let saved = localStorage.getItem('esp_ota_host');
+    if(saved) document.getElementById('espHost').value = saved;
+})();
+
+function submitLocalOTA(e){
+    let hostInput = document.getElementById('espHost');
+    let fileInput = document.getElementById('otaFile');
+    let host = hostInput.value.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+    if(!host){
+        alert("⚠️ Harap masukkan alamat ESP32 (misal kontrolair.local atau 192.168.1.x)!");
+        return false;
     }
-    if(!binUrl.startsWith("http://") && !binUrl.startsWith("https://")){
-        alert("⚠️ URL harus diawali dengan http:// atau https://");
-        return;
+    if(!fileInput.files || fileInput.files.length === 0){
+        alert("⚠️ Harap pilih file .bin terlebih dahulu!");
+        return false;
     }
-    if(!confirm("🔄 Apakah Anda yakin ingin mengupdate firmware dari URL berikut?\n\n" + binUrl + "\n\nESP32 akan mendownload dan otomatis me-restart jika berhasil.")){
-        return;
+    let f = fileInput.files[0];
+    if(!f.name.toLowerCase().endsWith('.bin')){
+        alert("⚠️ File harus berekstensi .bin!");
+        return false;
     }
-    
-    if(client.connected){
-        client.publish('water/ota', binUrl);
-        alert("📡 Perintah OTA berhasil dikirim ke ESP32!\n\nSilakan pantau status progres pada kotak indikator di atas.");
-        urlInput.value = "";
-    }else{
-        alert("❌ Gagal: MQTT sedang Disconnected!");
+    let sizeKB = (f.size / 1024).toFixed(1);
+    if(!confirm("🔄 Upload firmware langsung ke ESP32?\n\nTarget : http://" + host + "/update\nFile   : " + f.name + " (" + sizeKB + " KB)\n\nESP32 akan otomatis restart jika berhasil.")){
+        return false;
     }
+    localStorage.setItem('esp_ota_host', host);
+    document.getElementById('otaForm').action = 'http://' + host + '/update';
+    return true;
 }
 
 updateButtons('IDLE');
