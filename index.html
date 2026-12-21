@@ -68,6 +68,7 @@ SISTEM NORMAL
 <div style="width:100%;height:18px;background:#ddd;border-radius:10px;">
 <div id="levelBar" style="width:0%;height:18px;background:#2196F3;border-radius:10px;"></div>
 </div>
+<p>Sensor BAK : <span id="sensorBAK">-</span></p>
 <p>Flow : <span id="flow">0</span> L/min</p>
 <p>Hari Ini : <span id="today">0</span> Liter</p>
 <p>Total Sistem : <span id="total">0</span> Liter</p>
@@ -245,6 +246,7 @@ if(topic==='water/heartbeat'){
 
 if(topic==='water/mode'){mode.innerHTML=value;updateButtons(value);}
 if(topic==='water/firmware')document.getElementById('firmware').innerHTML=value;
+if(topic==='water/sensorBAK'){let s=document.getElementById('sensorBAK');s.innerHTML=value;s.style.color=(value.includes('cm')&&!value.includes('TERLALU'))?'green':'red';}
 if(topic==='water/pump'){pump.innerHTML=value;pump.style.color=value==='ON'?'green':'red';}
 if(topic==='water/pumpDuration'){
     let sec=parseInt(value)||0, h=Math.floor(sec/3600), mn=Math.floor((sec%3600)/60), sc=sec%60;
