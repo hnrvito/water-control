@@ -125,6 +125,8 @@ let lastHeartbeatValue = 0;
 let lastHeartbeatRecvTime = 0;
 const pageStartTime = Date.now();
 let espOnline = false;
+let lastAlarmTopic = 'water/alarm';
+let lastAlarmValue = 'SISTEM NORMAL';
 
 const client=mqtt.connect('wss://'+MQTT_HOST+':8084/mqtt',{username:MQTT_USER,password:MQTT_PASS});
 
@@ -142,15 +144,52 @@ document.getElementById('mqttStatus').style.color='red';
 });
 
 // =====================================================
+// ALARM & ONLINE STATE HELPERS
+// =====================================================
+function applyAlarmDisplay(topic, value){
+  if(topic==='water/alarm') alarmBak.innerHTML=value;
+  if(!espOnline) return;
+  if(value.includes('LOW')){
+    alarmBak.style.color='red';alarmBox.style.background='#F44336';alarmBox.innerHTML='LOW LEVEL BAK';
+  } else if(value.includes('OTA') || value.includes('FAIL') || value.includes('STARTING') || value.includes('PROGRESS')){
+    alarmBak.style.color=value.includes('FAIL')?'red':'#FFD700';
+    alarmBox.style.background=value.includes('FAIL')?'#F44336':'#00BCD4';
+    alarmBox.innerHTML=value;
+  } else {
+    alarmBak.style.color='green';alarmBox.style.background='#28a745';alarmBox.innerHTML='SISTEM NORMAL';
+  }
+}
+
+function setEspOnlineState(online){
+  let espEl = document.getElementById('espStatus');
+  let alarmBox = document.getElementById('alarmBox');
+  if(online){
+    if(espOnline !== true){
+      espOnline = true;
+      espEl.innerHTML = 'ONLINE';
+      espEl.style.color = 'green';
+      applyAlarmDisplay(lastAlarmTopic, lastAlarmValue);
+    }
+  } else {
+    if(espOnline !== false){
+      espOnline = false;
+      espEl.innerHTML = 'OFFLINE';
+      espEl.style.color = 'red';
+      alarmBox.style.background = '#6c757d';
+      alarmBox.innerHTML = '⚫ ESP32 OFFLINE / DISCONNECTED';
+    }
+  }
+}
+
+// =====================================================
 // CHECK HEARTBEAT EVERY 3 SECONDS
 // =====================================================
 setInterval(()=>{
   let espEl = document.getElementById('espStatus');
-  let alarmBox = document.getElementById('alarmBox');
 
-  // Heartbeat dikirim ESP32 tiap ~4 detik (non-retained).
+  // Heartbeat dikirim ESP32 tiap ~2 detik (non-retained).
   // Jika belum pernah menerima heartbeat, hitung dari saat halaman dibuka.
-  const HB_TIMEOUT = 15; // detik
+  const HB_TIMEOUT = 20; // detik
   let refTime = lastHeartbeatRecvTime || pageStartTime;
   let recvAge = (Date.now() - refTime) / 1000;
 
@@ -161,22 +200,7 @@ setInterval(()=>{
     return;
   }
 
-  // Anggap offline jika heartbeat tidak datang > 15 detik
-  if(recvAge > HB_TIMEOUT){
-    if(espOnline !== false){
-      espOnline = false;
-      espEl.innerHTML = 'OFFLINE';
-      espEl.style.color = 'red';
-      alarmBox.style.background = '#6c757d';
-      alarmBox.innerHTML = '⚫ ESP32 OFFLINE / DISCONNECTED';
-    }
-  } else {
-    if(espOnline !== true){
-      espOnline = true;
-      espEl.innerHTML = 'ONLINE';
-      espEl.style.color = 'green';
-    }
-  }
+  setEspOnlineState(recvAge <= HB_TIMEOUT);
 }, 3000);
 
 
@@ -236,17 +260,15 @@ let value=msg.toString();
 
 // Tangkap Heartbeat
 if(topic==='water/heartbeat'){
-    let val = parseInt(value) || 0;
-    if(val !== lastHeartbeatValue){
-      lastHeartbeatValue = val;
-      lastHeartbeatRecvTime = Date.now();
-    }
+    lastHeartbeatValue = parseInt(value) || 0;
+    lastHeartbeatRecvTime = Date.now();
+    setEspOnlineState(true);
     return;
 }
 
 if(topic==='water/mode'){mode.innerHTML=value;updateButtons(value);}
 if(topic==='water/firmware')document.getElementById('firmware').innerHTML=value;
-if(topic==='water/sensorBAK'){let s=document.getElementById('sensorBAK');s.innerHTML=value;s.style.color=(value.includes('cm')&&!value.includes('TERLALU'))?'green':'red';}
+if(topic==='water/sensorBAK'){let s=document.getElementById('sensorBAK');s.innerHTML=value;s.style.color=(value.includes('cm')&&!value.includes('TERLALU')&&!value.includes('TIMEOUT'))?'green':'red';}
 if(topic==='water/pump'){pump.innerHTML=value;pump.style.color=value==='ON'?'green':'red';}
 if(topic==='water/pumpDuration'){
     let sec=parseInt(value)||0, h=Math.floor(sec/3600), mn=Math.floor((sec%3600)/60), sc=sec%60;
@@ -261,20 +283,9 @@ if(topic==='water/source'){source.innerHTML=value;updateStatusColors();}
 if(topic==='water/dist'){dist.innerHTML=value;updateStatusColors();}
 
 if(topic==='water/alarm' || topic==='water/status'){
-  // Update alarm box HANYA jika ESP32 terdeteksi ONLINE
-  if(espOnline){
-    if(topic==='water/alarm') alarmBak.innerHTML=value;
-    if(value.includes('LOW')){alarmBak.style.color='red';alarmBox.style.background='#F44336';alarmBox.innerHTML='LOW LEVEL BAK';}
-    else if(value.includes('OTA') || value.includes('FAIL') || value.includes('STARTING') || value.includes('PROGRESS')){
-        alarmBak.style.color=value.includes('FAIL')?'red':'#FFD700';
-        alarmBox.style.background=value.includes('FAIL')?'#F44336':'#00BCD4';
-        alarmBox.innerHTML=value;
-    }
-    else{alarmBak.style.color='green';alarmBox.style.background='#28a745';alarmBox.innerHTML='SISTEM NORMAL';}
-  } else {
-    // Kalau offline, cuma catat text-nya saja di id alarmBak
-    if(topic==='water/alarm') alarmBak.innerHTML=value;
-  }
+  lastAlarmTopic = topic;
+  lastAlarmValue = value;
+  applyAlarmDisplay(topic, value);
 }
 
 if(topic==='water/datetime')datetime.innerHTML=value;
