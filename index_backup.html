@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KONTROL AIR ESP32</title>
+
+<style>
+body{margin:0;padding:5px;background:#f2f2f2;font-family:Arial,sans-serif;}
+h2{margin:10px;font-size:24px;}
+.card{padding:8px;margin:5px;border-radius:10px;background:white;line-height:1.2;}
+.card p{margin:6px 0;}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:2px;margin:2px;}
+.btn{
+    width:100%;
+    border:none;
+    border-radius:4px;
+    font-size:18px;
+    cursor:pointer;
+    transition:all .15s ease;
+}
+    .btn:active{
+    transform:scale(0.92);
+    opacity:0.7;
+}
+    .btnFlash{
+    animation:btnFlash .3s;
+}
+
+@keyframes btnFlash{
+    0%{transform:scale(1);}
+    50%{transform:scale(.9);}
+    100%{transform:scale(1);}
+}
+.btn:disabled{opacity:.5;cursor:not-allowed;}
+.btnAuto,.btnManual,.btnStop,.btnPumpOn,.btnPumpOff,.btnReset{height:50px;}
+.btnBypassOpen,.btnBypassClose,.btnPDAM,.btnBAK,.btnToBak,.btnToTandon{height:50px;}
+.btnAuto{background:#FFD700}.btnManual{background:#2196F3;color:#fff}.btnStop{background:#F44336;color:#fff}
+.btnPumpOn{background:#4CAF50;color:#fff}.btnPumpOff{background:#9E9E9E;color:#fff}.btnReset{background:#FF9800;color:#fff}
+.btnBypassOpen{background:#4CAF50;color:#fff}.btnBypassClose{background:#F44336;color:#fff}
+.btnPDAM{background:#2196F3;color:#fff}.btnBAK{background:#795548;color:#fff}
+.btnToBak{background:#00BCD4;color:#fff}.btnToTandon{background:#673AB7;color:#fff}
+.btnOTA{background:#00BCD4;color:#fff;height:45px;font-weight:bold;margin-top:4px;}
+.blink{animation:blink 1s infinite}@keyframes blink{50%{opacity:.2}}
+</style>
+</head>
+<body>
+
+<h2>KONTROL AIR ESP32</h2>
+
+<div id="alarmBox" style="margin:5px;padding:10px;border-radius:20px;text-align:center;font-size:18px;font-weight:bold;color:white;background:#28a745;">
+SISTEM NORMAL
+</div>
+
+<div id="datetime" style="text-align:center;font-size:18px;font-weight:bold;margin-top:10px;">--:--:--</div>
+
+<div style="background:#111;color:#fff;font-family:monospace;margin:5px;padding:10px 12px;border:1px solid #fff;border-radius:4px;font-size:14px;line-height:1.9;">
+  <div>Jadwal berikutnya : <b id="nextSchedule">--/--/---- --:--</b></div>
+  <div style="display:flex;align-items:center;gap:5px;font-size:18px;">AUTO : [
+  <input type="text" id="schTime" value="" placeholder="hh:mm" maxlength="5" style="width:60px;background:#111;color:#FFD700;border:none;text-align:center;font-family:monospace;font-size:18px;font-weight:bold;padding:0;">
+  ]<button onclick="sendSch()" style="background:none;border:none;color:#4CAF50;font-size:20px;font-weight:bold;cursor:pointer;padding:0 2px;">[&#10003;]</button></div>
+</div>
+
+<div class="card">
+<p>Mode : <b id="mode">IDLE</b></p>
+<p>Pompa : <span id="pump" style="color:red;">OFF</span> | <span id="pumpDuration">00:00:00</span></p>
+<p>Level BAK : <span id="level">0</span> %</p>
+<div style="width:100%;height:18px;background:#ddd;border-radius:10px;">
+<div id="levelBar" style="width:0%;height:18px;background:#2196F3;border-radius:10px;"></div>
+</div>
+<p>Flow : <span id="flow">0</span> L/min</p>
+<p>Hari Ini : <span id="today">0</span> Liter</p>
+<p>Total Sistem : <span id="total">0</span> Liter</p>
+<p>Bypass : <span id="bypass">OPEN</span></p>
+<p>Sumber : <span id="source">BAK</span></p>
+<p>Distribusi : <span id="dist">TANDON</span></p>
+<p>Alarm BAK : <span id="alarmBak">NORMAL</span></p>
+<p>MQTT : <span id="mqttStatus" style="color:red;">DISCONNECTED</span></p>
+<p>ESP32 : <span id="espStatus" style="color:red;font-weight:bold;">OFFLINE</span></p>
+</div>
+
+<div class="grid3">
+<button class="btn btnAuto" onclick="sendCmd('AUTO')">AUTO</button>
+<button class="btn btnManual" onclick="sendCmd('MANUAL')">MANUAL</button>
+<button class="btn btnStop" onclick="sendCmd('STOP')">STOP</button>
+</div>
+<div class="grid3">
+<button class="btn btnPumpOn" onclick="sendCmd('PUMP_ON')">PUMP ON</button>
+<button class="btn btnPumpOff" onclick="sendCmd('PUMP_OFF')">PUMP OFF</button>
+<button class="btn btnReset" onclick="sendCmd('RESET')">RESET</button>
+</div>
+<div class="grid3">
+<button class="btn btnBypassOpen" onclick="sendCmd('OPEN_BYPASS')">OPEN<br>BYPASS</button>
+<button class="btn btnPDAM" onclick="sendCmd('FROM_PDAM')">FROM<br>PDAM</button>
+<button class="btn btnToBak" onclick="sendCmd('TO_BAK')">TO<br>BAK</button>
+</div>
+<div class="grid3">
+<button class="btn btnBypassClose" onclick="sendCmd('CLOSE_BYPASS')">CLOSE<br>BYPASS</button>
+<button class="btn btnBAK" onclick="sendCmd('FROM_BAK')">FROM<br>BAK</button>
+<button class="btn btnToTandon" onclick="sendCmd('TO_TANDON')">TO<br>TANDON</button>
+</div>
+
+<!-- KARTU OTA UPDATE FIRMWARE VIA INTERNET -->
+<div class="card" style="margin-top:10px; border: 2px dashed #00BCD4;">
+<p style="font-weight:bold; color:#00BCD4; margin:4px 0;">🔧 OTA Update Firmware dari Internet</p>
+<p style="font-size:12px; color:#555; margin:4px 0;">Masukkan URL direct link file <code>.bin</code> (misal GitHub / Hosting):</p>
+<input type="text" id="otaUrl" placeholder="https://.../firmware.bin" style="width:100%; box-sizing:border-box; padding:10px; border:1px solid #ccc; border-radius:6px; font-size:14px; margin:6px 0;">
+<button class="btn btnOTA" onclick="sendOTA()">📡 UPLOAD FIRMWARE VIA MQTT</button>
+</div>
+
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<script>
+const MQTT_HOST="7670300b39ba4d55a0ec6d11ce773787.s1.eu.hivemq.cloud";
+const MQTT_USER="hnrvito";
+const MQTT_PASS="Jangandiingat1";
+
+let bypassMoving=false,sourceMoving=false,distMoving=false;
+
+// =====================================================
+// HEARTBEAT VARIABLES
+// =====================================================
+let lastHeartbeatValue = 0;
+let lastHeartbeatRecvTime = 0;
+let espOnline = false;
+
+const client=mqtt.connect('wss://'+MQTT_HOST+':8884/mqtt',{username:MQTT_USER,password:MQTT_PASS});
+
+client.on('connect',()=>{
+document.getElementById('mqttStatus').innerHTML='CONNECTED';
+document.getElementById('mqttStatus').style.color='green';
+['water/mode','water/pump','water/pumpDuration','water/bak','water/flow','water/today','water/lifetime','water/bypass','water/source','water/dist','water/alarm','water/status','water/datetime','water/nextSchedule','water/overrideActive','water/overrideTime','water/bypassMoving','water/sourceMoving','water/distMoving','water/heartbeat'].forEach(t=>client.subscribe(t));
+});
+
+client.on('close',()=>{
+document.getElementById('mqttStatus').innerHTML='DISCONNECTED';
+document.getElementById('mqttStatus').style.color='red';
+});
+
+// =====================================================
+// CHECK HEARTBEAT EVERY 3 SECONDS
+// =====================================================
+setInterval(()=>{
+  let espEl = document.getElementById('espStatus');
+  let alarmBox = document.getElementById('alarmBox');
+
+  if(lastHeartbeatRecvTime === 0){
+    espOnline = false;
+    espEl.innerHTML = 'MENUNGGU DATA...';
+    espEl.style.color = 'gray';
+    return;
+  }
+
+  let recvAge = (Date.now() - lastHeartbeatRecvTime) / 1000;
+
+  // Anggap offline jika tidak ada update data baru selama > 10 detik
+  if(recvAge > 10){
+    if(espOnline !== false){
+      espOnline = false;
+      espEl.innerHTML = 'OFFLINE';
+      espEl.style.color = 'red';
+      alarmBox.style.background = '#6c757d';
+      alarmBox.innerHTML = '⚫ ESP32 OFFLINE / DISCONNECTED';
+    }
+  } else {
+    if(espOnline !== true){
+      espOnline = true;
+      espEl.innerHTML = 'ONLINE';
+      espEl.style.color = 'green';
+    }
+  }
+}, 3000);
+
+
+function updateStatusColors(){
+
+let b=document.getElementById('bypass');
+let s=document.getElementById('source');
+let d=document.getElementById('dist');
+
+b.classList.remove('blink');
+s.classList.remove('blink');
+d.classList.remove('blink');
+
+if(b.innerHTML==='OPEN')
+    b.style.color='green';
+else if(b.innerHTML==='CLOSE')
+    b.style.color='red';
+
+if(s.innerHTML==='PDAM')
+    s.style.color='#0096FF';
+else if(s.innerHTML==='BAK')
+    s.style.color='green';
+
+if(d.innerHTML==='BAK')
+    d.style.color='#0096FF';
+else if(d.innerHTML==='TANDON')
+    d.style.color='green';
+
+if(bypassMoving)
+    b.classList.add('blink');
+
+if(sourceMoving)
+    s.classList.add('blink');
+
+if(distMoving)
+    d.classList.add('blink');
+}
+
+function updateButtons(mode){
+const dis=(sel,v)=>document.querySelector(sel).disabled=v;
+if(mode==='AUTO'){
+dis('.btnAuto',true);dis('.btnManual',true);
+['.btnPumpOn','.btnPumpOff','.btnBypassOpen','.btnBypassClose','.btnPDAM','.btnBAK','.btnToBak','.btnToTandon'].forEach(x=>dis(x,true));
+dis('.btnStop',false);
+}else if(mode==='MANUAL'){
+dis('.btnAuto',true);dis('.btnManual',true);dis('.btnStop',false);
+['.btnPumpOn','.btnPumpOff','.btnBypassOpen','.btnBypassClose','.btnPDAM','.btnBAK','.btnToBak','.btnToTandon'].forEach(x=>dis(x,false));
+}else{
+dis('.btnAuto',false);dis('.btnManual',false);dis('.btnStop',true);
+['.btnPumpOn','.btnPumpOff','.btnBypassOpen','.btnBypassClose','.btnPDAM','.btnBAK','.btnToBak','.btnToTandon'].forEach(x=>dis(x,true));
+}
+}
+
+client.on('message',(topic,msg)=>{
+
+let value=msg.toString();
+
+// Tangkap Heartbeat
+if(topic==='water/heartbeat'){
+    let val = parseInt(value) || 0;
+    if(val !== lastHeartbeatValue){
+      lastHeartbeatValue = val;
+      lastHeartbeatRecvTime = Date.now();
+    }
+    return;
+}
+
+if(topic==='water/mode'){mode.innerHTML=value;updateButtons(value);}
+if(topic==='water/pump'){pump.innerHTML=value;pump.style.color=value==='ON'?'green':'red';}
+if(topic==='water/pumpDuration'){
+    let sec=parseInt(value)||0, h=Math.floor(sec/3600), mn=Math.floor((sec%3600)/60), sc=sec%60;
+    document.getElementById('pumpDuration').innerHTML=(h<10?'0':'')+h+':'+(mn<10?'0':'')+mn+':'+(sc<10?'0':'')+sc;
+}
+if(topic==='water/bak'){level.innerHTML=value;levelBar.style.width=parseFloat(value)+'%';}
+if(topic==='water/flow')flow.innerHTML=value;
+if(topic==='water/today')today.innerHTML=value;
+if(topic==='water/lifetime')total.innerHTML=value;
+if(topic==='water/bypass'){bypass.innerHTML=value;updateStatusColors();}
+if(topic==='water/source'){source.innerHTML=value;updateStatusColors();}
+if(topic==='water/dist'){dist.innerHTML=value;updateStatusColors();}
+
+if(topic==='water/alarm' || topic==='water/status'){
+  // Update alarm box HANYA jika ESP32 terdeteksi ONLINE
+  if(espOnline){
+    if(topic==='water/alarm') alarmBak.innerHTML=value;
+    if(value.includes('LOW')){alarmBak.style.color='red';alarmBox.style.background='#F44336';alarmBox.innerHTML='LOW LEVEL BAK';}
+    else if(value.includes('OTA') || value.includes('FAIL') || value.includes('STARTING') || value.includes('PROGRESS')){
+        alarmBak.style.color=value.includes('FAIL')?'red':'#FFD700';
+        alarmBox.style.background=value.includes('FAIL')?'#F44336':'#00BCD4';
+        alarmBox.innerHTML=value;
+    }
+    else{alarmBak.style.color='green';alarmBox.style.background='#28a745';alarmBox.innerHTML='SISTEM NORMAL';}
+  } else {
+    // Kalau offline, cuma catat text-nya saja di id alarmBak
+    if(topic==='water/alarm') alarmBak.innerHTML=value;
+  }
+}
+
+if(topic==='water/datetime')datetime.innerHTML=value;
+if(topic==='water/nextSchedule')nextSchedule.innerHTML=value;
+if(topic==='water/overrideTime'){
+    let si=document.getElementById('schTime');
+    if(document.activeElement!==si) si.value=value;
+}
+if(topic==='water/overrideActive'){
+    let si=document.getElementById('schTime');
+    si.style.color=(value==='true'||value==='1')?'#4CAF50':'#FFD700';
+}
+if(topic==='water/bypassMoving'){
+    value=value.trim().toLowerCase();
+    bypassMoving=(value==='1'||value==='true');
+    updateStatusColors();
+}
+
+if(topic==='water/sourceMoving'){
+    value=value.trim().toLowerCase();
+    sourceMoving=(value==='1'||value==='true');
+    updateStatusColors();
+}
+
+if(topic==='water/distMoving'){
+    value=value.trim().toLowerCase();
+    distMoving=(value==='1'||value==='true');
+    updateStatusColors();
+}
+});
+
+function sendCmd(cmd){
+    event.target.classList.add('btnFlash');
+
+setTimeout(()=>{
+    event.target.classList.remove('btnFlash');
+},300);
+if(cmd==='AUTO' && !confirm('Jalankan Mode AUTO ?')) return;
+if(cmd==='STOP' && !confirm('Hentikan Sistem ?')) return;
+if(cmd==='RESET' && !confirm('Restart ESP32 ?')) return;
+client.publish('water/cmd',cmd);
+}
+
+function sendSch(){
+    let v = document.getElementById('schTime').value.trim();
+    let parts = v.split(':');
+    if(parts.length !== 2){ alert('Format jam harus hh:mm'); return; }
+    let h = parseInt(parts[0]), m = parseInt(parts[1]);
+    if(isNaN(h) || isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59){ alert('Jam/menit tidak valid'); return; }
+    if(!confirm('Ubah jam AUTO ke ' + v + ' untuk hari ini saja (via MQTT) ?')) return;
+    if(client.connected){
+        client.publish('water/sch', v);
+        alert('Perintah perubahan jadwal (' + v + ') berhasil dikirim ke ESP32!');
+    } else {
+        alert('Gagal: MQTT sedang Disconnected!');
+    }
+}
+
+function sendOTA(){
+    let urlInput = document.getElementById('otaUrl');
+    let binUrl = urlInput.value.trim();
+    
+    if(!binUrl){
+        alert("⚠️ Harap masukkan URL file .bin terlebih dahulu!");
+        return;
+    }
+    if(!binUrl.startsWith("http://") && !binUrl.startsWith("https://")){
+        alert("⚠️ URL harus diawali dengan http:// atau https://");
+        return;
+    }
+    if(!confirm("🔄 Apakah Anda yakin ingin mengupdate firmware dari URL berikut?\n\n" + binUrl + "\n\nESP32 akan mendownload dan otomatis me-restart jika berhasil.")){
+        return;
+    }
+    
+    if(client.connected){
+        client.publish('water/ota', binUrl);
+        alert("📡 Perintah OTA berhasil dikirim ke ESP32!\n\nSilakan pantau status progres pada kotak indikator di atas.");
+        urlInput.value = "";
+    }else{
+        alert("❌ Gagal: MQTT sedang Disconnected!");
+    }
+}
+
+updateButtons('IDLE');
+updateStatusColors();
+</script>
+</body>
+</html>
