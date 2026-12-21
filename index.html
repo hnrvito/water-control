@@ -77,6 +77,7 @@ SISTEM NORMAL
 <p>Alarm BAK : <span id="alarmBak">NORMAL</span></p>
 <p>MQTT : <span id="mqttStatus" style="color:red;">DISCONNECTED</span></p>
 <p>ESP32 : <span id="espStatus" style="color:red;font-weight:bold;">OFFLINE</span></p>
+<p>Firmware : <b id="firmware">-</b></p>
 </div>
 
 <div class="grid3">
@@ -128,7 +129,7 @@ const client=mqtt.connect('wss://'+MQTT_HOST+':8884/mqtt',{username:MQTT_USER,pa
 client.on('connect',()=>{
 document.getElementById('mqttStatus').innerHTML='CONNECTED';
 document.getElementById('mqttStatus').style.color='green';
-['water/mode','water/pump','water/pumpDuration','water/bak','water/flow','water/today','water/lifetime','water/bypass','water/source','water/dist','water/alarm','water/status','water/datetime','water/nextSchedule','water/overrideActive','water/overrideTime','water/bypassMoving','water/sourceMoving','water/distMoving','water/heartbeat'].forEach(t=>client.subscribe(t));
+['water/mode','water/pump','water/pumpDuration','water/bak','water/flow','water/today','water/lifetime','water/bypass','water/source','water/dist','water/alarm','water/status','water/datetime','water/nextSchedule','water/overrideActive','water/overrideTime','water/bypassMoving','water/sourceMoving','water/distMoving','water/heartbeat','water/firmware'].forEach(t=>client.subscribe(t));
 });
 
 client.on('close',()=>{
@@ -236,6 +237,7 @@ if(topic==='water/heartbeat'){
 }
 
 if(topic==='water/mode'){mode.innerHTML=value;updateButtons(value);}
+if(topic==='water/firmware')document.getElementById('firmware').innerHTML=value;
 if(topic==='water/pump'){pump.innerHTML=value;pump.style.color=value==='ON'?'green':'red';}
 if(topic==='water/pumpDuration'){
     let sec=parseInt(value)||0, h=Math.floor(sec/3600), mn=Math.floor((sec%3600)/60), sc=sec%60;
