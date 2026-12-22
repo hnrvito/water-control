@@ -133,7 +133,14 @@ let espOnline = false;
 let lastAlarmTopic = 'water/alarm';
 let lastAlarmValue = 'SISTEM NORMAL';
 
-const client=mqtt.connect('wss://'+MQTT_HOST+':8084/mqtt',{username:MQTT_USER,password:MQTT_PASS});
+const client=mqtt.connect('wss://'+MQTT_HOST+':8084/mqtt',{
+  username:MQTT_USER,
+  password:MQTT_PASS,
+  keepalive:30,
+  reconnectPeriod:2000,
+  connectTimeout:10000,
+  clean:true
+});
 
 client.on('connect',()=>{
 document.getElementById('mqttStatus').innerHTML='CONNECTED';
@@ -143,10 +150,33 @@ document.getElementById('mqttStatus').style.color='green';
 client.subscribe('water/#');
 });
 
+client.on('reconnect',()=>{
+document.getElementById('mqttStatus').innerHTML='RECONNECTING...';
+document.getElementById('mqttStatus').style.color='#FF9800';
+});
+
 client.on('close',()=>{
 document.getElementById('mqttStatus').innerHTML='DISCONNECTED';
 document.getElementById('mqttStatus').style.color='red';
 });
+
+client.on('error',()=>{
+// Biarkan mqtt.js auto-reconnect tiap 2 detik
+});
+
+// Auto-reconnect saat tab browser dibuka kembali / HP bangun / internet pulih
+function ensureMqttAlive(){
+  if(!client.connected){
+    client.reconnect();
+  } else if(lastHeartbeatRecvTime > 0 && (Date.now() - lastHeartbeatRecvTime) > 15000){
+    // WebSocket bisa "half-open" setelah tab lama di background: paksa sambung ulang
+    client.end(true, ()=>{ client.reconnect(); });
+  }
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState === 'visible') ensureMqttAlive();
+});
+window.addEventListener('online', ensureMqttAlive);
 
 // =====================================================
 // ALARM & ONLINE STATE HELPERS
